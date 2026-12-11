@@ -76,11 +76,12 @@
   }
   function addItemRow(target, itemData=null) {
     const row=document.createElement('div'); row.className='editor-item-row';
-    const manual=Boolean(itemData && (itemData.is_new_item || !Number(itemData.item_id)));
+    const hasManualFlag=Boolean(itemData && Object.prototype.hasOwnProperty.call(itemData,'is_new_item'));
+    const manual=hasManualFlag?Boolean(itemData.is_new_item):Boolean(itemData && !Number(itemData.item_id));
     const manualAdd=Boolean(manual && Number(itemData?.add_to_inventory)===1);
     const found=!manual && itemData ? data.items.find(i=>i.id===Number(itemData.item_id)) : null;
-    const label=found ? `${found.item_name} — ${found.item_no}` : '';
-    row.innerHTML=`<div class="item-choice"><label>Inventory item</label><div class="form-check form-switch manual-item-switch"><input class="form-check-input manual-toggle" type="checkbox" ${manual?'checked':''}><label class="form-check-label">Not in inventory yet</label></div><div class="catalog-fields"><input class="form-control item-search" list="${itemListId()}" value="${escapeHtml(label)}" placeholder="Search item name or stock number"><input type="hidden" class="item-id" value="${found?.id||''}"><small class="item-hint">${found?`${escapeHtml(found.unit||'No unit')} · Current stock ${found.current_balance}`:'Select from the item list'}</small></div><div class="manual-fields" ${manual?'':'hidden'}><input class="form-control manual-item-no" maxlength="500" value="${escapeHtml(manual?itemData?.item_no||'':'')}" placeholder="Stock number (optional)"><input class="form-control manual-item-name" maxlength="500" value="${escapeHtml(manual?itemData?.item_name||'':'')}" placeholder="New item name"><select class="form-select manual-item-unit">${unitOptions(manual?itemData?.unit||'':'')}</select></div><label class="manual-add-option" ${manual?'':'hidden'}><input class="form-check-input manual-add-toggle" type="checkbox" ${manualAdd?'checked':''}><span class="manual-add-copy"><strong>Add this item to Inventory on first delivery</strong><span>Assign the next stock number and create the inventory record when the first delivery is posted.</span></span></label><small class="manual-help" ${manual?'':'hidden'}></small></div><div><label>Quantity</label><input class="form-control item-qty" type="number" min="1" step="1" value="${itemData?.planned_quantity||''}" required></div><div class="price-field"><label>Unit price</label><div class="input-group"><span class="input-group-text">₱</span><input class="form-control item-price" type="number" min="0" step="0.01" value="${itemData?.unit_price||''}" required></div></div><div><label>Line amount</label><div class="editor-line-total">₱0.00</div></div><button type="button" class="btn btn-outline-danger remove-item" title="Remove item"><i class="fas fa-times"></i></button>`;
+    const label=found ? `${found.item_name} — ${found.item_no}` : (!manual ? String(itemData?.item_search||'') : '');
+    row.innerHTML=`<div class="item-choice"><label>Inventory item</label><div class="form-check form-switch manual-item-switch"><input class="form-check-input manual-toggle" type="checkbox" ${manual?'checked':''}><label class="form-check-label">Not in inventory yet</label></div><div class="catalog-fields"><input class="form-control item-search" list="${itemListId()}" value="${escapeHtml(label)}" placeholder="Search item name or stock number"><input type="hidden" class="item-id" value="${found?.id||(!manual?itemData?.item_id||'':'')}"><small class="item-hint">${found?`${escapeHtml(found.unit||'No unit')} · Current stock ${found.current_balance}`:(label?'Select an exact item from the list':'Select from the item list')}</small></div><div class="manual-fields" ${manual?'':'hidden'}><input class="form-control manual-item-no" maxlength="500" value="${escapeHtml(manual?itemData?.item_no||'':'')}" placeholder="Stock number (optional)"><input class="form-control manual-item-name" maxlength="500" value="${escapeHtml(manual?itemData?.item_name||'':'')}" placeholder="New item name"><select class="form-select manual-item-unit">${unitOptions(manual?itemData?.unit||'':'')}</select></div><label class="manual-add-option" ${manual?'':'hidden'}><input class="form-check-input manual-add-toggle" type="checkbox" ${manualAdd?'checked':''}><span class="manual-add-copy"><strong>Add this item to Inventory on first delivery</strong><span>Assign the next stock number and create the inventory record when the first delivery is posted.</span></span></label><small class="manual-help" ${manual?'':'hidden'}></small></div><div><label>Quantity</label><input class="form-control item-qty" type="number" min="1" step="1" value="${escapeHtml(itemData?.planned_quantity??'')}" required></div><div class="price-field"><label>Unit price</label><div class="input-group"><span class="input-group-text">₱</span><input class="form-control item-price" type="number" min="0" step="0.01" value="${escapeHtml(itemData?.unit_price??'')}" required></div></div><div><label>Line amount</label><div class="editor-line-total">₱0.00</div></div><button type="button" class="btn btn-outline-danger remove-item" title="Remove item"><i class="fas fa-times"></i></button>`;
     target.appendChild(row); setRowMode(row,manual); target===activeItemRows?calculateActiveAdd():calculateEditor();
   }
   function addGroup(groupData=null, collapsed=false) {
@@ -218,7 +219,7 @@
     let saveTimer=null,sessionWarningShown=false,suppressSave=false;
     const controls=()=>[...groups.querySelectorAll('input,select,textarea')];
     const hasContent=()=>ibNumber.value.trim()!==''||controls().some(control=>control.type==='checkbox'?control.checked:String(control.value||'').trim()!=='');
-    const readDraft=()=>{try{const draft=JSON.parse(localStorage.getItem(storageKey)||'null');return draft&&draft.version===1?draft:null;}catch{return null;}};
+    const readDraft=()=>{try{const draft=JSON.parse(localStorage.getItem(storageKey)||'null');return draft&&[1,2].includes(Number(draft.version))?draft:null;}catch{return null;}};
     const draftStatus=()=>{
       let status=document.getElementById('ibTemporaryDraftStatus');
       if(status)return status;
@@ -229,13 +230,29 @@
       document.querySelector('.ib-editor-total')?.appendChild(status);
       return status;
     };
+    const captureItem=row=>({
+      is_new_item:row.querySelector('.manual-toggle').checked,
+      add_to_inventory:row.querySelector('.manual-add-toggle').checked,
+      item_id:row.querySelector('.item-id').value,
+      item_search:row.querySelector('.item-search').value,
+      item_no:row.querySelector('.manual-item-no').value,
+      item_name:row.querySelector('.manual-item-name').value,
+      unit:row.querySelector('.manual-item-unit').value,
+      planned_quantity:row.querySelector('.item-qty').value,
+      unit_price:row.querySelector('.item-price').value,
+    });
+    const captureGroup=group=>({
+      office_id:group.querySelector('.group-office').value,
+      description:group.querySelector('.group-description').value,
+      collapsed:!group.querySelector('.editor-group-body').classList.contains('show'),
+      items:[...group.querySelectorAll('.editor-item-row')].map(captureItem),
+    });
     const capture=()=>({
-      version:1,
+      version:2,
       savedAt:Date.now(),
       editId:editId.value||'',
       ibNumber:ibNumber.value,
-      groupsHtml:groups.innerHTML,
-      values:controls().map(control=>({value:control.value,checked:control.type==='checkbox'||control.type==='radio'?control.checked:null})),
+      groups:[...groups.querySelectorAll('.editor-office-group')].map(captureGroup),
     });
     const save=(showStatus=true)=>{
       if(suppressSave)return false;
@@ -251,7 +268,14 @@
     };
     const scheduleSave=()=>{clearTimeout(saveTimer);saveTimer=setTimeout(()=>save(true),450);};
     const clear=(afterSuccessfulSave=false)=>{suppressSave=afterSuccessfulSave;localStorage.removeItem(storageKey);const status=draftStatus();if(status)status.textContent='';document.getElementById('ibDraftRecovery')?.remove();};
-    const applyValues=draft=>{
+    const finishRestore=()=>{
+      const restoredItemNumbers=[...groups.querySelectorAll('.manual-item-no')].map(input=>Number(input.value)||0);
+      nextAutomaticItemNo=Math.max(nextAutomaticItemNo,...restoredItemNumbers.map(number=>number+1));
+      calculateEditor();
+      const status=draftStatus();
+      if(status)status.textContent='Temporary draft restored. Save Draft when ready.';
+    };
+    const applyLegacyValues=draft=>{
       editId.value=draft.editId||'';
       ibNumber.value=draft.ibNumber||'';
       groups.innerHTML=draft.groupsHtml||'';
@@ -260,23 +284,34 @@
         if(!saved)return;
         control.value=saved.value??'';
         if(saved.checked!==null)control.checked=Boolean(saved.checked);
-        control.dispatchEvent(new Event('change',{bubbles:true}));
-        control.dispatchEvent(new Event('input',{bubbles:true}));
+      });
+      groups.querySelectorAll('.editor-item-row').forEach(row=>{
+        const manual=row.querySelector('.manual-toggle').checked;
+        setRowMode(row,manual);
+        if(!manual){
+          const item=itemByLabel.get(row.querySelector('.item-search').value);
+          row.querySelector('.item-hint').textContent=item?`${item.unit||'No unit'} · Current stock ${item.current_balance}`:'Select an exact item from the list';
+        }
       });
       const restoredSequences=[...groups.querySelectorAll('.editor-group-body')].map(body=>Number(String(body.id).replace(/\D+/g,''))||0);
       editorGroupSequence=Math.max(editorGroupSequence,...restoredSequences);
-      const restoredItemNumbers=[...groups.querySelectorAll('.manual-item-no')].map(input=>Number(input.value)||0);
-      nextAutomaticItemNo=Math.max(nextAutomaticItemNo,...restoredItemNumbers.map(number=>number+1));
-      calculateEditor();
-      const status=draftStatus();
-      if(status)status.textContent='Temporary draft restored. Save Draft when ready.';
+      finishRestore();
     };
+    const applyStructuredValues=draft=>{
+      editId.value=draft.editId||'';
+      ibNumber.value=draft.ibNumber||'';
+      groups.innerHTML='';
+      const savedGroups=Array.isArray(draft.groups)&&draft.groups.length?draft.groups:[null];
+      savedGroups.forEach(group=>addGroup(group,Boolean(group?.collapsed)));
+      finishRestore();
+    };
+    const applyValues=draft=>Number(draft.version)===2?applyStructuredValues(draft):applyLegacyValues(draft);
     const restore=draft=>{
       const openEditor=()=>{
         const editButton=draft.editId?document.querySelector(`.edit-ib[data-id="${CSS.escape(String(draft.editId))}"]`):null;
         if(draft.editId&&!editButton){location.href='Logi_ib_monitoring.php';return;}
         (editButton||document.getElementById('createIbBtn'))?.click();
-        setTimeout(()=>applyValues(draft),80);
+        applyValues(draft);
       };
       openEditor();
       document.getElementById('ibDraftRecovery')?.remove();

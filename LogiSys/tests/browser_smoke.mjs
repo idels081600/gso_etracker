@@ -80,6 +80,7 @@ try {
   });
   add('IB Monitoring keepalive refreshes the signed-in session', keepAliveResult.status === 200 && keepAliveResult.body?.active === true, `status=${keepAliveResult.status}`);
   await page.locator('#createIbBtn').click();
+  await page.locator('#ibEditorModal').waitFor({ state: 'visible' });
   const temporaryDraftButtonVisible = await page.locator('#saveTemporaryIbDraft').isVisible();
   add('IB editor shows a temporary draft action', temporaryDraftButtonVisible, `visible=${temporaryDraftButtonVisible}`);
   const cepidoOfficeAvailable = await page.locator('.editor-office-group').first().locator('.group-office option').allTextContents().then(options => options.some(option => option.trim() === 'CEPIDO'));
@@ -93,6 +94,13 @@ try {
   await page.locator('.editor-item-row').first().locator('.item-search').dispatchEvent('input');
   await page.locator('.editor-item-row').first().locator('.item-qty').fill('3');
   await page.locator('.editor-item-row').first().locator('.item-price').fill('12.50');
+  await page.locator('.editor-office-group').first().locator('.add-item').click();
+  const typedItemRow = page.locator('.editor-office-group').first().locator('.editor-item-row').nth(1);
+  await typedItemRow.locator('.manual-toggle').check();
+  await typedItemRow.locator('.manual-item-name').fill('Typed temporary item');
+  await typedItemRow.locator('.manual-item-unit').selectOption('BOX');
+  await typedItemRow.locator('.item-qty').fill('7');
+  await typedItemRow.locator('.item-price').fill('4.25');
   await page.locator('#saveTemporaryIbDraft').click();
   await page.waitForFunction(() => document.getElementById('ibTemporaryDraftStatus')?.textContent.includes('Temporary draft saved'));
   const storedTemporaryDraft = await page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith('logisys:ib-editor-draft:v1:')));
@@ -107,11 +115,18 @@ try {
   const restoredDescription = await page.locator('.editor-office-group').first().locator('.group-description').inputValue();
   const restoredQuantity = await page.locator('.editor-item-row').first().locator('.item-qty').inputValue();
   const restoredPrice = await page.locator('.editor-item-row').first().locator('.item-price').inputValue();
+  const restoredTypedRow = page.locator('.editor-office-group').first().locator('.editor-item-row').nth(1);
+  const restoredManualMode = await restoredTypedRow.locator('.manual-toggle').isChecked();
+  const restoredTypedName = await restoredTypedRow.locator('.manual-item-name').inputValue();
+  const restoredTypedUnit = await restoredTypedRow.locator('.manual-item-unit').inputValue();
+  const restoredTypedQuantity = await restoredTypedRow.locator('.item-qty').inputValue();
+  const restoredTypedPrice = await restoredTypedRow.locator('.item-price').inputValue();
   await page.locator('#addOfficeGroup').click();
   const restoredGroupIds = await page.locator('.editor-group-body').evaluateAll(elements => elements.map(element => element.id));
   const uniqueRestoredGroupIds = new Set(restoredGroupIds).size === restoredGroupIds.length;
-  add('Unsaved IB form is restored after reload', storedTemporaryDraft && recoveryVisible && restoredNumber === temporaryDraftIbNo && restoredDescription === 'Temporary draft browser test' && restoredQuantity === '3' && restoredPrice === '12.50' && uniqueRestoredGroupIds, `stored=${storedTemporaryDraft}, recovery=${recoveryVisible}, groups=${restoredGroupIds.length}`);
+  add('Unsaved IB form restores catalog and typed item data', storedTemporaryDraft && recoveryVisible && restoredNumber === temporaryDraftIbNo && restoredDescription === 'Temporary draft browser test' && restoredQuantity === '3' && restoredPrice === '12.50' && restoredManualMode && restoredTypedName === 'Typed temporary item' && restoredTypedUnit === 'BOX' && restoredTypedQuantity === '7' && restoredTypedPrice === '4.25' && uniqueRestoredGroupIds, `stored=${storedTemporaryDraft}, recovery=${recoveryVisible}, manual=${restoredManualMode}, groups=${restoredGroupIds.length}`);
   await page.locator('.editor-office-group').nth(1).locator('.remove-group').click();
+  await page.locator('.editor-office-group').first().locator('.editor-item-row').nth(1).locator('.remove-item').click();
   page.once('dialog', dialog => dialog.accept());
   await Promise.all([
     page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
