@@ -204,6 +204,29 @@ function fuelBudgetLatestWeeklyFuelPrice(mysqli $conn): ?array
     return $row ?: null;
 }
 
+function fuelBudgetWeeklyFuelPriceForWeek(mysqli $conn, string $weekStart): ?array
+{
+    fuelBudgetEnsureTables($conn);
+    $weekStart = fuelBudgetTuesdayForDate($weekStart);
+
+    $stmt = $conn->prepare("
+        SELECT week_start, diesel_price, unleaded_price, source_note, updated_by, updated_at
+        FROM weekly_fuel_prices
+        WHERE week_start = ?
+        LIMIT 1
+    ");
+    if (!$stmt) {
+        throw new RuntimeException('Unable to prepare weekly fuel price lookup: ' . $conn->error);
+    }
+
+    $stmt->bind_param('s', $weekStart);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+
+    return $row ?: null;
+}
+
 function fuelBudgetWeeklyFuelPriceHistory(mysqli $conn, int $limit = 12): array
 {
     fuelBudgetEnsureTables($conn);

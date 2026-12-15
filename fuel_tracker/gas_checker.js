@@ -10,6 +10,81 @@ let qrScannerStream = null;
 let qrScannerDetector = null;
 let qrScannerTimer = null;
 
+function initWeeklyFuelPricePrompt() {
+    const config = window.gasCheckerWeeklyPriceConfig || {};
+    const modalElement = document.getElementById('weeklyFuelPriceModal');
+    const form = document.getElementById('weeklyFuelPriceForm');
+    if (!modalElement || !form || !config.show_prompt || typeof bootstrap === 'undefined') {
+        return;
+    }
+
+    form.addEventListener('submit', saveCheckerWeeklyFuelPrices);
+    modalElement.addEventListener('shown.bs.modal', function() {
+        document.getElementById('checkerDieselPrice')?.focus();
+    });
+    bootstrap.Modal.getOrCreateInstance(modalElement, {
+        backdrop: 'static',
+        keyboard: false
+    }).show();
+}
+
+async function saveCheckerWeeklyFuelPrices(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = document.getElementById('saveCheckerFuelPriceBtn');
+    const errorBox = document.getElementById('weeklyFuelPriceError');
+    const dieselInput = document.getElementById('checkerDieselPrice');
+    const silverInput = document.getElementById('checkerSilverPrice');
+    const sourceInput = document.getElementById('checkerFuelPriceSource');
+
+    errorBox?.classList.add('d-none');
+    form.classList.add('was-validated');
+    if (!form.checkValidity() || Number(dieselInput?.value || 0) <= 0 || Number(silverInput?.value || 0) <= 0) {
+        return;
+    }
+
+    const originalHtml = button?.innerHTML || '';
+    if (button) {
+        button.disabled = true;
+        button.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Saving...';
+    }
+
+    try {
+        const response = await fetch('gas_checker_fuel_price_save.php', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: JSON.stringify({
+                csrf_token: document.getElementById('checkerCsrfToken')?.value || '',
+                week_start: document.getElementById('checkerFuelPriceWeek')?.value || '',
+                diesel_price: dieselInput.value,
+                unleaded_price: silverInput.value,
+                source_note: sourceInput?.value || ''
+            })
+        });
+        const payload = await response.json();
+        if (!response.ok || !payload.success) {
+            throw new Error(payload.message || 'Unable to save weekly fuel prices.');
+        }
+
+        const modalElement = document.getElementById('weeklyFuelPriceModal');
+        bootstrap.Modal.getInstance(modalElement)?.hide();
+        showNotification(payload.message || 'Weekly fuel prices saved.', 'success');
+    } catch (error) {
+        if (errorBox) {
+            errorBox.textContent = error.message || 'Unable to save weekly fuel prices. Please try again.';
+            errorBox.classList.remove('d-none');
+        }
+    } finally {
+        if (button) {
+            button.disabled = false;
+            button.innerHTML = originalHtml;
+        }
+    }
+}
+
 // ====== NOTIFICATION SYSTEM ======
 function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, (character) => ({
@@ -23,9 +98,8 @@ function escapeHtml(value) {
 
 function showNotification(message, type = 'success') {
     const notification = document.createElement('div');
-    notification.className = `alert alert-${type} alert-dismissible fade show position-fixed top-0 end-0 m-4 shadow`;
+    notification.className = `checker-notification alert alert-${type} alert-dismissible fade show position-fixed top-0 end-0 m-4`;
     notification.style.zIndex = '9999';
-    notification.style.minWidth = '300px';
     notification.innerHTML = `
         <div class="d-flex align-items-center">
             <i class="fas ${type === 'success' ? 'fa-check-circle' : type === 'danger' ? 'fa-exclamation-circle' : 'fa-info-circle'} me-2"></i>
@@ -50,8 +124,8 @@ function updateCurrentCheckerVehicle(record = null) {
 
     if (!record) {
         card.classList.remove('is-loaded');
-        value.textContent = '----';
-        help.textContent = 'Search to load';
+        value.textContent = 'None selected';
+        help.textContent = 'Search or scan to begin';
         return;
     }
 
@@ -386,7 +460,6 @@ function showCheckerForm(record) {
     form.dataset.pastOdometer = pastOdometer;
     currentGasRecord = record;
 
-    updateStepIndicator(3);
     formSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -432,6 +505,7 @@ function submitCheck() {
             'X-Requested-With': 'XMLHttpRequest'
         },
         body: JSON.stringify({
+            csrf_token: document.getElementById('checkerCsrfToken')?.value || '',
             db_id: form.dataset.recordDbId || '',
             serial_no: issuanceRef,
             current_odometer: odometer,
@@ -448,7 +522,6 @@ function submitCheck() {
         }))
         .then(() => {
             showNotification('Fuel-up record submitted. Ready for the next search.', 'success');
-            updateStepIndicator(3, true);
             window.setTimeout(resetAll, 800);
         })
         .catch((error) => {
@@ -475,49 +548,16 @@ function resetAll() {
     document.getElementById('clearSignatureBtn').disabled = false;
 
     const submitBtn = document.getElementById('submitCheckBtn');
-    submitBtn.innerHTML = '<i class="fas fa-file-signature me-1"></i>Submit E-Signature';
+    submitBtn.innerHTML = '<i class="fas fa-check me-1"></i>Complete fuel-up';
     submitBtn.disabled = false;
 
-    updateStepIndicator(1);
     document.getElementById('issuanceIdSearch').focus();
-}
-
-// ====== UPDATE STEP INDICATOR ======
-function updateStepIndicator(currentStep, completed = false) {
-    const steps = document.querySelectorAll('.step-item');
-    const connectors = document.querySelectorAll('.step-connector');
-
-    steps.forEach((step, index) => {
-        const stepNum = index + 1;
-        step.classList.remove('active', 'completed');
-
-        if (completed && stepNum <= currentStep) {
-            step.classList.add('completed');
-        } else if (stepNum === currentStep) {
-            step.classList.add('active');
-        }
-    });
-
-    connectors.forEach((connector, index) => {
-        if (completed && (index + 1) < currentStep) {
-            connector.style.background = '#198754';
-        } else {
-            connector.style.background = '#dee2e6';
-        }
-    });
-}
-
-// ====== HELPER FUNCTIONS ======
-function formatDate(dateString) {
-    const options = { year: 'numeric', month: 'long', day: 'numeric' };
-    return new Date(dateString + 'T00:00:00').toLocaleDateString('en-US', options);
 }
 
 function hideAllSections() {
     document.getElementById('checkerFormSection').classList.remove('show');
     document.getElementById('checkResult').innerHTML = '';
     updateCurrentCheckerVehicle();
-    updateStepIndicator(1);
 }
 
 // ====== KEYBOARD SHORTCUTS ======
@@ -533,6 +573,7 @@ document.addEventListener('keydown', function(e) {
 
 // ====== INITIALIZATION ======
 document.addEventListener('DOMContentLoaded', function() {
+    initWeeklyFuelPricePrompt();
     document.getElementById('issuanceIdSearch').focus();
     initSignaturePad();
 
