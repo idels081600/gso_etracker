@@ -3,9 +3,8 @@ require_once __DIR__ . '/app_security.php';
 asset_require_auth();
 require_once __DIR__ . '/db_asset.php';
 
-// Enable error reporting
-error_reporting(E_ALL);
-ini_set('display_errors', 1);
+// Keep PHP warnings out of the JSON response; errors are logged server-side.
+ini_set('display_errors', '0');
 
 // Check database connection
 if (!$conn) {

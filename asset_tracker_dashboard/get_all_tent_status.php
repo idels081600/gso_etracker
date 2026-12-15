@@ -6,9 +6,6 @@ require_once __DIR__ . '/db_asset.php';
 
 // Set header for JSON response
 header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type');
 
 // Suppress error output for clean JSON response
 error_reporting(0);
@@ -34,7 +31,9 @@ try {
     while ($row = mysqli_fetch_assoc($result)) {
         $tents[] = array(
             'id' => (int)$row['id'],
-            'Status' => $row['Status'] ?: ''
+            'Status' => in_array(trim((string) $row['Status']), ['On Stock', 'On_Stock', 'Available', 'null', ''], true)
+                ? 'Retrieved'
+                : (string) $row['Status']
         );
     }
 
@@ -47,7 +46,7 @@ try {
 } catch (Exception $e) {
     echo json_encode([
         'success' => false,
-        'error' => 'Server error: ' . $e->getMessage()
+        'message' => 'Unable to load tent status data.'
     ]);
 }
 

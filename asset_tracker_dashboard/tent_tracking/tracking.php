@@ -17,8 +17,8 @@ $trackingMetrics = db_fetch_one(
         COUNT(*) AS total,
         SUM(status = 'Installed') AS deployed,
         SUM(status = 'Pending') AS pending,
-        SUM(status = 'For Retrieval' AND retrieval_date = CURDATE()) AS due_today,
-        SUM(status = 'For Retrieval' AND retrieval_date < CURDATE()) AS overdue
+        SUM(status IN ('Installed', 'For Retrieval') AND retrieval_date = CURDATE()) AS due_today,
+        SUM(status IN ('Installed', 'For Retrieval') AND retrieval_date < CURDATE()) AS overdue
      FROM tent"
 ) ?? [];
 $deployedCount = (int) ($trackingMetrics['deployed'] ?? 0);
@@ -32,6 +32,9 @@ if (isset($_POST['save_data'])) {
     try {
         $name = input_string($_POST, 'name', 255);
         $contactNo = input_string($_POST, 'contact', 30);
+        if (preg_match('/^09\d{9}$/', $contactNo)) {
+            $contactNo = '+63' . substr($contactNo, 1);
+        }
         if (!preg_match('/^\+639\d{9}$/', $contactNo)) {
             throw new InvalidArgumentException('invalid_contact');
         }
@@ -97,7 +100,6 @@ if (isset($_POST['save_data'])) {
     <link rel="stylesheet" href="../style_box.css">
     <link rel="stylesheet" href="assets/tracking-redesign.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/jqueryui/1.12.1/jquery-ui.min.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/moment.js/2.29.1/moment.min.js"></script>
@@ -274,7 +276,7 @@ if (isset($_POST['save_data'])) {
                     <p>Search, review, and update tent requests.</p>
                 </div>
                 <button class="btn tracking-primary-action" id="addButton" type="button" data-bs-toggle="modal" data-bs-target="#detailsModal">
-                    <i class="fas fa-plus" aria-hidden="true"></i> Install Tent
+                    <i class="fas fa-plus" aria-hidden="true"></i> New Tent Request
                 </button>
             </div>
 
@@ -320,8 +322,9 @@ if (isset($_POST['save_data'])) {
                             $status = trim((string) ($row['status'] ?? 'Pending')) ?: 'Pending';
                             $installedDate = (string) ($row['date'] ?? '');
                             $retrievalDate = (string) ($row['retrieval_date'] ?? '');
-                            $isOverdue = $status === 'For Retrieval' && $retrievalDate !== '' && $retrievalDate < $today;
-                            $isDueToday = $status === 'For Retrieval' && $retrievalDate === $today;
+                            $isRetrievalTracked = in_array($status, ['Installed', 'For Retrieval'], true);
+                            $isOverdue = $isRetrievalTracked && $retrievalDate !== '' && $retrievalDate < $today;
+                            $isDueToday = $isRetrievalTracked && $retrievalDate === $today;
                             $filterStatus = $isOverdue ? 'overdue' : strtolower(str_replace(' ', '-', $status));
                             $nameParts = preg_split('/\s+/', trim((string) ($row['name'] ?? ''))) ?: [];
                             $initials = strtoupper(substr((string) ($nameParts[0] ?? '?'), 0, 1) . substr((string) ($nameParts[1] ?? ''), 0, 1));
@@ -609,12 +612,12 @@ if (isset($_POST['save_data'])) {
             </div>
         </div>
     </div>
-    <!-- Install Tent Modal -->
+    <!-- New Tent Request Modal -->
     <div class="modal fade" id="detailsModal" tabindex="-1" aria-labelledby="detailsModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg install-modal-dialog">
             <div class="modal-content install-modal-content">
                 <div class="modal-header install-modal-header">
-                    <h5 class="modal-title" id="detailsModalLabel">Install Tent</h5>
+                    <h5 class="modal-title" id="detailsModalLabel">New Tent Request</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <form id="installTentForm" action="tracking.php" method="POST" autocomplete="off">
@@ -676,7 +679,7 @@ if (isset($_POST['save_data'])) {
                         </div>
                     </div>
                     <div class="modal-footer install-modal-footer">
-                        <button type="submit" class="btn btn-success" id="installTentSubmit">Submit</button>
+                        <button type="submit" class="btn btn-success" id="installTentSubmit">Create Pending Request</button>
                         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
                     </div>
                 </form>
@@ -772,7 +775,6 @@ if (isset($_POST['save_data'])) {
             </div>
         </div>
     </div>
-    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jqueryui/1.12.1/jquery-ui.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="tracking.js"></script>
@@ -780,12 +782,15 @@ if (isset($_POST['save_data'])) {
     <script>
         // Store retrieved data globally for searching
         let retrievedTableData = [];
+        const escapeTentHtml = (value) => String(value ?? '').replace(/[&<>"']/g, character => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
+        })[character]);
 
         // Handle Retrieved Data Modal
         $('#retrievedDataModal').on('show.bs.modal', function() {
             const tbody = $('#retrievedDataTableBody');
             // Show loading state
-            tbody.html('<tr><td colspan="5" class="text-center"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div></td></tr>');
+            tbody.html('<tr><td colspan="7" class="text-center"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div></td></tr>');
 
             $.ajax({
                 url: '../fetch_retrieved_data.php',
@@ -796,28 +801,28 @@ if (isset($_POST['save_data'])) {
 
                     if (response.error) {
                         console.error('Server error:', response.error);
-                        tbody.html(`<tr><td colspan="5" class="text-center text-danger">Error: ${response.error}</td></tr>`);
+                        tbody.html(`<tr><td colspan="7" class="text-center text-danger">Error: ${escapeTentHtml(response.error)}</td></tr>`);
                         return;
                     }
 
                     const data = response.data || [];
 
                     if (data.length === 0) {
-                        tbody.html('<tr><td colspan="5" class="text-center">No retrieved tents found</td></tr>');
+                        tbody.html('<tr><td colspan="7" class="text-center">No retrieved tents found</td></tr>');
                         return;
                     }
 
                     data.forEach(function(item) {
                         const row = `
                             <tr>
-                                <td>${item.tent_no || 'N/A'}</td>
-                                <td>${item.retrieval_date || 'N/A'}</td>
-                                <td>${item.name || 'N/A'}</td>
-                                <td>${item.purpose || 'N/A'}</td>
-                                <td>${item.location || 'N/A'}</td>
-                                 <td>${item.address || 'N/A'}</td>
+                                <td>${escapeTentHtml(item.tent_no || 'N/A')}</td>
+                                <td>${escapeTentHtml(item.retrieval_date || 'N/A')}</td>
+                                <td>${escapeTentHtml(item.name || 'N/A')}</td>
+                                <td>${escapeTentHtml(item.purpose || 'N/A')}</td>
+                                <td>${escapeTentHtml(item.location || 'N/A')}</td>
+                                 <td>${escapeTentHtml(item.address || 'N/A')}</td>
                                 <td>
-                                    <button class="btn btn-warning btn-sm undoButton" data-tent-no="${item.id}" title="Undo Retrieved Status">
+                                    <button class="btn btn-warning btn-sm undoButton" data-tent-no="${Number.parseInt(item.id, 10) || 0}" title="Undo Retrieved Status">
                                         <i class="fas fa-undo"></i> Undo
                                     </button>
                                 </td>
@@ -832,7 +837,7 @@ if (isset($_POST['save_data'])) {
                 error: function(xhr, status, error) {
                     console.error('AJAX Error:', status, error);
                     console.error('Response:', xhr.responseText);
-                    tbody.html('<tr><td colspan="5" class="text-center text-danger">Error loading data. Please try again.</td></tr>');
+                    tbody.html('<tr><td colspan="7" class="text-center text-danger">Error loading data. Please try again.</td></tr>');
                 }
             });
         });
@@ -905,21 +910,21 @@ if (isset($_POST['save_data'])) {
             tbody.empty();
 
             if (data.length === 0) {
-                tbody.html('<tr><td colspan="5" class="text-center">No matching records found</td></tr>');
+                tbody.html('<tr><td colspan="7" class="text-center">No matching records found</td></tr>');
                 return;
             }
 
             data.forEach(function(item) {
                 const row = `
                 <tr>
-                    <td>${item.tent_no || 'N/A'}</td>
-                    <td>${item.retrieval_date || 'N/A'}</td>
-                    <td>${item.name || 'N/A'}</td>
-                    <td>${item.purpose || 'N/A'}</td>
-                    <td>${item.location || 'N/A'}</td>
-                    <td>${item.address || 'N/A'}</td>
+                    <td>${escapeTentHtml(item.tent_no || 'N/A')}</td>
+                    <td>${escapeTentHtml(item.retrieval_date || 'N/A')}</td>
+                    <td>${escapeTentHtml(item.name || 'N/A')}</td>
+                    <td>${escapeTentHtml(item.purpose || 'N/A')}</td>
+                    <td>${escapeTentHtml(item.location || 'N/A')}</td>
+                    <td>${escapeTentHtml(item.address || 'N/A')}</td>
                     <td>
-                        <button class="btn btn-warning btn-sm undoButton" data-tent-no="${item.tent_id}" title="Undo Retrieved Status">
+                        <button class="btn btn-warning btn-sm undoButton" data-tent-no="${Number.parseInt(item.id, 10) || 0}" title="Undo Retrieved Status">
                             <i class="fas fa-undo"></i> Undo
                         </button>
                     </td>
@@ -981,7 +986,6 @@ if (isset($_POST['save_data'])) {
                     <td>${item.id || 'N/A'}</td>
                     <td>
                         <select class="form-select status-select" data-id="${item.id}">
-                            <option value="null" ${item.Status === 'null' ? 'selected' : ''}>Null</option>
                             <option value="Installed" ${item.Status === 'Installed' ? 'selected' : ''}>Installed</option>
                             <option value="For Retrieval" ${item.Status === 'For Retrieval' ? 'selected' : ''}>For Retrieval</option>
                             <option value="Retrieved" ${item.Status === 'Retrieved' ? 'selected' : ''}>Retrieved</option>
@@ -1073,7 +1077,7 @@ if (isset($_POST['save_data'])) {
                         // Update the stored data
                         editStatusData = editStatusData.map(item => {
                             if (item.id == tentId) {
-                                item.status = newStatus;
+                                item.Status = newStatus;
                             }
                             return item;
                         });
@@ -1083,7 +1087,7 @@ if (isset($_POST['save_data'])) {
                 },
                 error: function(xhr, status, error) {
                     console.error('AJAX Error:', status, error);
-                    alert('Error occurred while updating status');
+                        alert(xhr.responseJSON?.message || 'Error occurred while updating status');
                 },
                 complete: function() {
                     button.prop('disabled', false).html('<i class="fas fa-save"></i>');
@@ -1124,11 +1128,11 @@ if (isset($_POST['save_data'])) {
                 dataType: 'json',
                 success: function(response) {
                     if (response.success) {
-                        alert(`Successfully updated ${response.updated_count || tentIds.length} tent(s) to "${newStatus}"`);
+                        alert(`Successfully updated ${response.data?.updated_count ?? tentIds.length} tent(s) to "${newStatus}"`);
                         // Refresh the data
                         displayEditStatusData(editStatusData.map(item => {
                             if (tentIds.includes(item.id.toString())) {
-                                item.status = newStatus;
+                                item.Status = newStatus;
                             }
                             return item;
                         }));
@@ -1141,7 +1145,7 @@ if (isset($_POST['save_data'])) {
                 },
                 error: function(xhr, status, error) {
                     console.error('AJAX Error:', status, error);
-                    alert('Error occurred while updating statuses');
+                    alert(xhr.responseJSON?.message || 'Error occurred while updating statuses');
                 },
                 complete: function() {
                     $('#applyBulkStatus').prop('disabled', false).text('Apply Status to Selected');

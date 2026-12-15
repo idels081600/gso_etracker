@@ -8,7 +8,7 @@ function get_dashboard_metrics(): array
     $tentResult = mysqli_query($conn, "
         SELECT
             COUNT(*) AS total,
-            SUM(Status = 'Retrieved') AS available,
+            SUM(Status IN ('Retrieved', 'On Stock', 'On_Stock', 'Available', 'null', '')) AS available,
             SUM(Status = 'Installed') AS installed,
             SUM(Status = 'For Retrieval') AS for_retrieval,
             SUM(Status = 'Long Term') AS long_term
@@ -66,7 +66,7 @@ function display_tent_status()
     global $conn;
 
     // Query to get count of 'On Stock' tents
-    $query = "SELECT COUNT(*) AS stock_count FROM `tent_status` WHERE `Status` = 'Retrieved'";
+    $query = "SELECT COUNT(*) AS stock_count FROM `tent_status` WHERE `Status` IN ('Retrieved', 'On Stock', 'On_Stock', 'Available', 'null', '')";
     $result = mysqli_query($conn, $query);
     if (!$result) {
         die("Query failed: " . mysqli_error($conn));

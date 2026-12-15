@@ -23,7 +23,7 @@ Register-ScheduledTask `
     -Action $action `
     -Trigger $trigger `
     -Settings $settings `
-    -Description "Moves installed tent requests due today to For Retrieval." `
+    -Description "Moves installed tent requests that are due or overdue to For Retrieval." `
     -Force
 
 Write-Output "Scheduled task '$TaskName' will run every $IntervalMinutes minute(s)."

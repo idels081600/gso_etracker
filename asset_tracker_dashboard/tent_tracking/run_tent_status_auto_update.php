@@ -13,14 +13,15 @@ date_default_timezone_set('Asia/Manila');
 try {
     $result = auto_update_due_tent_statuses($conn);
     echo sprintf(
-        "[%s] Updated %d request(s) and %d tent inventory record(s).\n",
+        "[%s] Repaired %d assigned Pending request(s), updated %d due request(s), and changed %d tent inventory record(s).\n",
         date('Y-m-d H:i:s'),
+        $result['repaired_count'],
         $result['updated_count'],
         count($result['updated_tent_ids'])
     );
     if ($result['skipped_requests'] !== []) {
         fwrite(STDERR, sprintf(
-            "[%s] Skipped %d inconsistent request(s). Check assigned tent statuses.\n",
+            "[%s] Found %d request(s) that need assignment review.\n",
             date('Y-m-d H:i:s'),
             count($result['skipped_requests'])
         ));

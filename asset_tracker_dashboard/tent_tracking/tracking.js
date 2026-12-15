@@ -59,10 +59,11 @@ $(function () {
         }
 
         const updatedCount = Number(response.data?.updated_count || 0);
+        const repairedCount = Number(response.data?.repaired_count || 0);
         const skippedCount = Number(response.data?.skipped_count || 0);
-        if (updatedCount > 0) {
+        if (updatedCount > 0 || repairedCount > 0) {
           showUpdateStatus(
-            `Moved ${updatedCount} due tent request${updatedCount === 1 ? "" : "s"} to For Retrieval.`,
+            `${repairedCount ? `Repaired ${repairedCount} assigned Pending request${repairedCount === 1 ? "" : "s"}. ` : ""}${updatedCount ? `Moved ${updatedCount} due request${updatedCount === 1 ? "" : "s"} to For Retrieval.` : ""}`,
             "success"
           );
           window.setTimeout(() => window.location.reload(), 700);
@@ -71,7 +72,7 @@ $(function () {
 
         if (skippedCount > 0) {
           showUpdateStatus(
-            `${skippedCount} due request${skippedCount === 1 ? " was" : "s were"} skipped because assigned tent statuses need review.`,
+            `${skippedCount} request${skippedCount === 1 ? " needs" : "s need"} assignment review.`,
             "warning"
           );
         }
@@ -877,18 +878,6 @@ $(function () {
   }
 
   // Set up intervals
-  const updateInterval = setInterval(() => {
-    try {
-      updateDateColors();
-    } catch (error) {
-      console.error("❌ Error in updateDateColors interval:", error);
-      showUpdateStatus(
-        "System error occurred. Please refresh the page.",
-        "error"
-      );
-    }
-  }, 60000);
-
   const syncInterval = setInterval(() => {
     try {
       syncStatusDropdowns();
@@ -920,7 +909,6 @@ $(function () {
   // Cleanup on page unload
   window.addEventListener("beforeunload", function () {
     try {
-      clearInterval(updateInterval);
       clearInterval(syncInterval);
       clearInterval(cleanupInterval);
       updateInProgress = false;
@@ -1028,7 +1016,11 @@ $(function () {
       $("#viewEditDate").val(data.date);
       $("#viewEditRetrievalDate").val(data.retrieval_date);
       $("#viewEditName").val(data.name);
-      $("#viewEditContactNo").val(data.Contact_no);
+      var contactNumber = String(data.Contact_no || "").trim();
+      if (/^09\d{9}$/.test(contactNumber)) {
+        contactNumber = "+63" + contactNumber.slice(1);
+      }
+      $("#viewEditContactNo").val(contactNumber);
       $("#viewEditNoOfTents").val(data.no_of_tents);
       $("#viewEditPurpose").val(data.purpose);
       $("#viewEditLocation").val(data.location);
@@ -1166,7 +1158,7 @@ $(function () {
         var box = $('#viewEditModal .box[data-box="' + item.id + '"]');
         if (box.length) {
           box.removeClass("green red orange blue");
-          if (item.Status === "On Stock" || item.Status === "Retrieved") {
+          if (["On Stock", "On_Stock", "Available", "Retrieved", "null", ""].includes(item.Status)) {
             box.addClass("green").attr("aria-disabled", "false");
           } else if (item.Status === "Installed") {
             box.addClass("red").attr("aria-disabled", "true");
@@ -1245,7 +1237,10 @@ $(function () {
 
 // Status dropdown AJAX
 $(function () {
-  $(".status-dropdown").change(function () {
+  $(".status-dropdown").on("focus", function () {
+    $(this).data("previous-status", $(this).val());
+  }).change(function () {
+    var dropdown = $(this);
     var id = $(this).find(":selected").attr("data-id");
     var status = $(this).val();
     $.ajax({
@@ -1253,9 +1248,19 @@ $(function () {
       type: "POST",
       data: { id: id, status: status },
       success: function (response) {
+        var result = typeof response === "string" ? JSON.parse(response) : response;
+        if (!result.success) {
+          window.alert(result.message || "The status could not be updated.");
+          window.location.reload();
+          return;
+        }
+        window.location.reload();
       },
       error: function (xhr, status, error) {
         console.error(xhr.responseText);
+        dropdown.val(dropdown.data("previous-status"));
+        window.alert(xhr.responseJSON?.message || "The status could not be updated.");
+        window.location.reload();
       },
     });
   });
@@ -1290,7 +1295,7 @@ $(function () {
         var box = document.getElementById("box_" + item.id);
         if (box) {
           box.className = "box";
-          if (item.Status === "On Stock" || item.Status === "Retrieved") {
+          if (["On Stock", "On_Stock", "Available", "Retrieved", "null", ""].includes(item.Status)) {
             box.classList.add("green");
           } else if (item.Status === "Installed") {
             box.classList.add("red");
@@ -1356,6 +1361,9 @@ $(document).on("click", "#viewEditModal .box", function () {
     .join(",");
 
   $("#viewEditTentNo").val(allSelectedNumbers);
+  if (allSelectedNumbers && $("#viewEditStatus").val() === "Pending") {
+    $("#viewEditStatus").val("Installed");
+  }
   updateEditTentSelectionUI();
 });
 
@@ -1404,12 +1412,15 @@ $(function () {
     $("#editFormStatus").text("");
 
     var hasPartialAssignment = selectedCount > 0 && requestedCount !== selectedCount;
-    if (!form.checkValidity() || hasPartialAssignment) {
+    var hasStatusWithoutAssignment = selectedCount === 0 && $("#viewEditStatus").val() !== "Pending";
+    if (!form.checkValidity() || hasPartialAssignment || hasStatusWithoutAssignment) {
       form.classList.add("was-validated");
       updateEditTentSelectionUI(
         hasPartialAssignment
           ? "The selected tent count must match the requested quantity."
-          : ""
+          : hasStatusWithoutAssignment
+            ? "Assign tents before changing this request from Pending."
+            : ""
       );
       form.querySelector(":invalid")?.focus();
       return;
