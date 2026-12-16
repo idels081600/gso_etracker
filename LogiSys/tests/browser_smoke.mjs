@@ -121,6 +121,7 @@ try {
   const restoredTypedUnit = await restoredTypedRow.locator('.manual-item-unit').inputValue();
   const restoredTypedQuantity = await restoredTypedRow.locator('.item-qty').inputValue();
   const restoredTypedPrice = await restoredTypedRow.locator('.item-price').inputValue();
+  await page.locator('.editor-office-group').first().locator('.editor-item-row').first().locator('.item-id').evaluate(element => { element.value = ''; });
   await page.locator('#addOfficeGroup').click();
   const restoredGroupIds = await page.locator('.editor-group-body').evaluateAll(elements => elements.map(element => element.id));
   const uniqueRestoredGroupIds = new Set(restoredGroupIds).size === restoredGroupIds.length;
