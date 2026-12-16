@@ -40,10 +40,10 @@ try {
         throw new InvalidArgumentException('The retrieval date cannot be before the installation date.');
     }
     $tentIds = tent_parse_assignment_ids($_POST['tentno'] ?? '');
-    if (count($tentIds) !== $numberOfTents) {
+    $requestedStatus = trim((string) ($_POST['status'] ?? 'Pending'));
+    if ($tentIds !== [] && count($tentIds) !== $numberOfTents) {
         throw new InvalidArgumentException('The selected tent count must match the requested quantity.');
     }
-    $requestedStatus = trim((string) ($_POST['status'] ?? 'Pending'));
     $finalStatus = tent_resolve_request_status($requestedStatus, $tentIds);
 
     mysqli_begin_transaction($conn);

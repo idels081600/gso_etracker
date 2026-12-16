@@ -52,7 +52,8 @@ check(str_contains($trackingSource, 'id="installTentSubmit"'), 'Install Tent for
 check(str_contains($trackingSource, 'id="printModal"'), 'Tracking page must keep Print actions in a separate modal.');
 
 $updateDataSource = file_get_contents($root . DIRECTORY_SEPARATOR . 'tent_tracking' . DIRECTORY_SEPARATOR . 'update_data.php');
-check(str_contains($updateDataSource, 'count($tentIds) !== $numberOfTents'), 'Tent assignment must enforce the requested quantity on the server.');
+check(str_contains($updateDataSource, '$tentIds !== [] && count($tentIds) !== $numberOfTents'), 'Tent assignment must enforce the requested quantity only when tents are selected.');
+check(str_contains($updateDataSource, '$requestedStatus = trim'), 'Unassigned Pending requests must remain editable.');
 check(str_contains($updateDataSource, 'tent_assert_not_assigned_elsewhere'), 'Tent assignment must reject tents assigned to another active request.');
 check(str_contains($updateDataSource, 'tent_release_inventory'), 'Tent reassignment must release removed tents.');
 
